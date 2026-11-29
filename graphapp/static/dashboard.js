@@ -245,6 +245,7 @@ async function loadFlash() {
 }
 function renderFlash() {
   const box = $("flash");
+  if (!DASH) return;
   const on = DASH && C().common.flash !== false;
   // 置き場所を決めていない端末では帯ごと出さない(設定していない人に毎回言わない)
   if (!on || !FLASH || (!FLASH.items.length && /決めていません/.test(FLASH.error || ""))) { box.hidden = true; return; }
@@ -702,6 +703,7 @@ function use(item) {
   ACTIVE = null; $("drawer").hidden = true;
   ["dash-dup", "dash-del"].forEach((id) => { $(id).disabled = !DASH.id; });
   renderCommon(); renderBoard(); markDirty();
+  renderFlash();          // 速報の帯も、開いたダッシュボードの出し方で描き直す(入れ替えで前の帯が残らないように)
 }
 async function discardOk() { return JSON.stringify(C()) === SAVED || UI.confirm("保存していない変更があります。捨ててよいですか？"); }
 async function openDash(id) {
@@ -838,11 +840,13 @@ async function rootsNote() {
   const state = await api("/api/settings/state");
   if (state.app) { $("app-ver").textContent = "v" + state.app.version; $("app-who").textContent = "端末: " + state.app.terminal; }
   rootsNote();
+  const flashReady = api("/api/flash").then((f) => { FLASH = f; });   // 速報は並行して読む(グラフと一緒に出す)
   const list = await api("/api/dash/list");
   const last = list.last_opened && (list.items || []).find((d) => d.id === list.last_opened);
   if (last) await openDash(last.id);
   else if ((list.items || []).length) await openDash(list.items[0].id);
   else use({ name: "新しいダッシュボード", config: defaultConfig() });
   markRefreshed();
-  loadFlash();
+  await flashReady;
+  renderFlash();
 })();
