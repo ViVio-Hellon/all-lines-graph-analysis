@@ -14,3 +14,4 @@ src-tauri/gen/
 # GitHub Actions から取ってきて直下に置く exe
 /AllLinesGraph.exe
 /全ライン グラフ分析.exe
+core/target/

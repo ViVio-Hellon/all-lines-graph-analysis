@@ -288,7 +288,7 @@ class LookTest(TempEnv):
         self.assertEqual((c["palette"], c["marker"]), ("B", "white"))
 
     def test_keys_match_screen(self):
-        js = (Path(__file__).resolve().parent.parent / "graphapp" / "static" / "dashboard.js").read_text(encoding="utf-8")
+        js = (Path(__file__).resolve().parent.parent / "web" / "dashboard.js").read_text(encoding="utf-8")
         for key in dash_store.PALETTES:
             self.assertRegex(js, rf"\n  {key}: {{ label:")
         for key in dash_store.MARKERS:

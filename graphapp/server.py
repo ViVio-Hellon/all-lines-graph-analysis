@@ -42,7 +42,7 @@ from . import admin_password, agg_store, app_config, config, dash_store, dashboa
 from .logging_setup import events as log_events, get_logger, note, tail as log_tail
 
 log = get_logger("server")
-STATIC = Path(__file__).resolve().parent / "static"
+STATIC = Path(__file__).resolve().parent.parent / "web"
 #: 鍵を開けたままにする長さ(触らなければ閉じる)
 ADMIN_IDLE_SECONDS = 30 * 60
 

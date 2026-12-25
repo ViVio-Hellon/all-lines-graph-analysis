@@ -1,9 +1,11 @@
-# デスクトップ版の外枠(Rust/Tauri)。業務の処理は Python(`bridge.py`)が持つ。
-# ここが持つのは: 窓・Python の起動と見張り・ポートを使わない受け渡し・多重起動の防止・
-# ブラウザ版との排他・終了の確認。詳しくは docs/デスクトップ版.md
+# 全ライン グラフ分析の exe(1つ)。業務の処理は `../core`(alg-core)が持つ。Python は使わない。
+#   AllLinesGraph.exe             デスクトップ版(窓・ポートなし)
+#   AllLinesGraph.exe --browser   ブラウザ版(127.0.0.1 で待ち受け。Start.vbs / start.bat から)
+#   AllLinesGraph.exe --check     設定と集計データの大本のたどり方を表示(診断)
+# 詳しくは docs/デスクトップ版.md
 [package]
 name = "all-lines-graph-desktop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 publish = false
 
@@ -22,6 +24,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 serde_json = "1"
+alg-core = { path = "../core" }
+webbrowser = "1"
 
 [profile.release]
 opt-level = "s"

@@ -1,25 +1,19 @@
 //! ブラウザ版とデスクトップ版を同時に動かさない(どちらを後から開いても止まる)
 //!
-//! Python 側の `graphapp/instance_guard.py` と**同じ名前・同じ手順**で錠を扱う。
-//! 食い違うと止め損ねるので、名前は試験で突き合わせている(`tests/test_desktop.py`)。
-//!
-//! 【錠は OS の名前付きの錠にする(ファイルにしない)】
-//! Microsoft Store 版の Python は `%LOCALAPPDATA%` に書いたファイルを振り替えるので、
-//! exe からは見えない。名前付きミューテックスは振り替えられない。
-//! Windows 以外(開発機・試験)は、一時フォルダのファイルの錠で同じことをする。
+//! 錠の名前・手順は Python 版 `instance_guard.py` と同じ(古い Python 版がまだ動いている端末でも
+//! 止め合える)。錠は OS の名前付きミューテックス(`Local\<名前>`)。Windows 以外は一時フォルダの
+//! ファイルの錠(`ALG_LOCK_DIR` で差し替え)で同じことをする。
 //!
 //! ```text
-//! 1. 自分の種類の目印を作る(desktop)
+//! 1. 自分の種類の目印を作る(desktop / browser)
 //! 2. 本体の錠を作る
-//!    ├─ 作れた                       → 起動してよい(終わるまで握る)
+//!    ├─ 作れた                → 起動してよい(終わるまで握る)
 //!    └─ すでにあった
-//!       ├─ 相手の目印(browser)がある → ブラウザ版が動いている。止まる
-//!       └─ 無い                      → デスクトップ版が動いている(窓を前に出すのは single-instance)
+//!       ├─ 相手の目印がある   → 相手の版が動いている。止まる
+//!       └─ 無い               → 同じ版がもう動いている
 //! ```
 
-#[allow(dead_code)]
 pub const BROWSER: &str = "browser";
-#[allow(dead_code)]
 pub const DESKTOP: &str = "desktop";
 
 /// 錠の名前の頭(Python の `instance_guard.base_name` と同じ規則)
@@ -46,22 +40,24 @@ pub fn names(app_id: &str) -> Names {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Outcome {
     /// 起動してよい(錠を握っている)
     Go,
     /// ブラウザ版が動いている
     BrowserRunning,
-    /// デスクトップ版がもう動いている
+    /// デスクトップ版が動いている
     DesktopRunning,
 }
 
 /// 握っている錠(落とすと離す)
 pub struct Held(#[allow(dead_code)] Vec<sys::Lock>);
 
-pub fn acquire(app_id: &str) -> (Outcome, Option<Held>) {
+/// `kind` = DESKTOP / BROWSER
+pub fn acquire(kind: &str, app_id: &str) -> (Outcome, Option<Held>) {
     let n = names(app_id);
-    let marker = sys::create(&n.desktop);
+    let (mine, other) = if kind == BROWSER { (&n.browser, &n.desktop) } else { (&n.desktop, &n.browser) };
+    let marker = sys::create(mine);
     match sys::create(&n.instance) {
         Some(instance) => {
             let mut locks = vec![instance];
@@ -72,12 +68,20 @@ pub fn acquire(app_id: &str) -> (Outcome, Option<Held>) {
         }
         None => {
             drop(marker);
-            if sys::exists(&n.browser) {
-                (Outcome::BrowserRunning, None)
-            } else {
-                (Outcome::DesktopRunning, None)
-            }
+            let other_running = sys::exists(other);
+            let who_other = if kind == BROWSER { Outcome::DesktopRunning } else { Outcome::BrowserRunning };
+            let same = if kind == BROWSER { Outcome::BrowserRunning } else { Outcome::DesktopRunning };
+            (if other_running { who_other } else { same }, None)
         }
+    }
+}
+
+/// 止まるときに出す文(Python 版と同じ)
+pub fn message(kind: &str, outcome: Outcome) -> &'static str {
+    match (kind == BROWSER, outcome) {
+        (true, Outcome::DesktopRunning) => "デスクトップ版(全ライン グラフ分析.exe)が動いています。そちらの窓を使ってください。",
+        (false, Outcome::BrowserRunning) => "ブラウザ版(Start.vbs / start.bat)が動いています。ブラウザ版を終えてから開いてください。",
+        _ => "すでに起動しています。",
     }
 }
 
@@ -196,14 +200,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("ALG_LOCK_DIR", &dir);
         let id = "alg-test-app";
-        let (first, held) = acquire(id);
+        let (first, held) = acquire(DESKTOP, id);
         assert_eq!(first, Outcome::Go);
-        assert_eq!(acquire(id).0, Outcome::DesktopRunning);
+        assert_eq!(acquire(DESKTOP, id).0, Outcome::DesktopRunning);
+        assert_eq!(acquire(BROWSER, id).0, Outcome::DesktopRunning);
         drop(held);
-        // ブラウザ版が握っている形を作る
-        let n = names(id);
-        let _browser = sys::create(&n.browser).unwrap();
-        let _instance = sys::create(&n.instance).unwrap();
-        assert_eq!(acquire(id).0, Outcome::BrowserRunning);
+        let (b, held_b) = acquire(BROWSER, id);
+        assert_eq!(b, Outcome::Go);
+        assert_eq!(acquire(DESKTOP, id).0, Outcome::BrowserRunning);
+        assert_eq!(acquire(BROWSER, id).0, Outcome::BrowserRunning);
+        drop(held_b);
+        assert_eq!(acquire(DESKTOP, id).0, Outcome::Go);
     }
 }

@@ -1,0 +1,36 @@
+# 全ライン グラフ分析の中身(業務の処理と画面の振り分け)。窓(Tauri)には依存しない。
+# デスクトップ版(src-tauri)とブラウザ版(--browser、Axum)の両方がこれを使う。
+[package]
+name = "alg-core"
+version = "0.2.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "alg_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+csv = "1"
+encoding_rs = "0.8"
+unicode-normalization = "0.1"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+getrandom = "0.2"
+regex = "1"
+gethostname = "0.5"
+rust-embed = "8"
+mime_guess = "2"
+axum = { version = "0.7", default-features = false, features = ["http1", "tokio", "query", "json"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
+webbrowser = "1"
+percent-encoding = "2"
+
+[dev-dependencies]
+tempfile = "3"
