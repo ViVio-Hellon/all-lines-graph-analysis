@@ -231,7 +231,7 @@ document.querySelectorAll('input[name="flash-mode"]').forEach((r) => r.addEventL
   if (!c.flash_follow && !(c.flash_lines || []).length) c.flash_lines = (FLASH ? FLASH.items.map((it) => it.line) : []).filter((l) => commonLines().includes(l));
   markDirty(); renderFlash();
 }));
-$("c-flash").onchange = () => { C().common.flash = $("c-flash").checked; markDirty(); renderFlash(); };
+$("c-flash").onchange = () => { C().common.flash = $("c-flash").checked; markDirty(); renderFlash(); if ($("c-flash").checked) loadFlash(); };
 
 /* ------------------------------------------------------------ ライン速報
  * 日報管理ツールが日報を保存するたびに書く <ライン>.json を読んで並べる(数は計算し直さない)。
@@ -247,9 +247,20 @@ function renderFlash() {
   const box = $("flash");
   if (!DASH) return;
   const on = DASH && C().common.flash !== false;
-  // 置き場所を決めていない端末では帯ごと出さない(設定していない人に毎回言わない)
-  if (!on || !FLASH || (!FLASH.items.length && /決めていません/.test(FLASH.error || ""))) { box.hidden = true; return; }
+  // 「ライン速報を出す」にチェックがあれば、必ず帯を出す。出せる速報が無いときは、その理由と次にすることを帯に書く
+  // (前は置き場所を決めていない端末で帯ごと隠していたので、チェックを入れても何も起きないように見えた)
+  if (!on) { box.hidden = true; return; }
   box.hidden = false;
+  if (!FLASH) { $("flash-msg").hidden = false; $("flash-msg").textContent = "ライン速報を読んでいます…"; $("flash-tiles").innerHTML = ""; return; }
+  if (!FLASH.items.length && /決めていません/.test(FLASH.error || "")) {
+    $("flash-msg").hidden = false;
+    $("flash-msg").innerHTML = 'この端末では「ライン速報の置き場所」が決まっていません。'
+      + '<a href="/settings">設定の参照設定</a>で、日報管理ツールの「ライン速報の置き場所」と同じフォルダを指してください。';
+    $("flash-tiles").innerHTML = "";
+    document.querySelector(".flash__pick").hidden = true;
+    return;
+  }
+  document.querySelector(".flash__pick").hidden = false;
   $("flash-at").textContent = FLASH.read_at ? `読んだ時刻 ${FLASH.read_at.slice(11, 16)}` : "";
   const sw = switchedLine();
   const c = C().common;
@@ -268,7 +279,9 @@ function renderFlash() {
   const items = FLASH.items.filter((it) => show(it.line));
   const errs = FLASH.items.filter((it) => it.error);
   $("flash-msg").hidden = !(FLASH.error || errs.length || !items.length);
-  $("flash-msg").textContent = FLASH.error || (errs.length ? "読めない速報: " + errs.map((e) => `${e.line}(${e.error})`).join(" / ")
+  $("flash-msg").textContent = (FLASH.error ? FLASH.error + "(共有に届いているか、日報管理ツールの「ライン速報の置き場所」と同じフォルダか確かめてください)" : "") || (errs.length ? "読めない速報: " + errs.map((e) => `${e.line}(${e.error})`).join(" / ")
+    : !FLASH.items.length ? `置き場所(${FLASH.folder})に、まだ速報のファイルがありません。各ラインの日報管理ツールの参照設定「ライン速報の置き場所」に同じフォルダが入っているか、`
+       + "日報を保存したかを確かめてください(日報を保存するたびに、そのラインの端末が書きます)"
     : (c.flash_follow === false && !(c.flash_lines || []).length ? "出すラインを選んでください"
        : "選んでいるラインの速報はまだありません(日報を保存すると出ます)"));
   items.sort((a, b) => META.lines.indexOf(a.line) - META.lines.indexOf(b.line));
