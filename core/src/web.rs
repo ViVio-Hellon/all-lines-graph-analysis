@@ -23,8 +23,8 @@ pub fn runtime_file() -> std::path::PathBuf {
 
 /// GET / POST 以外は Python 版(http.server)と同じ 501 の画面
 fn unsupported(method: &str) -> Response<Body> {
-    let page = format!("<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 501</p>\n        <p>Message: Unsupported method (&#x27;{}&#x27;).</p>\n        <p>Error code explanation: 501 - Server does not support this operation.</p>\n    </body>\n</html>\n",
-        method.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#x27;"));
+    let page = format!("<!DOCTYPE HTML>\n<html lang=\"en\">\n    <head>\n        <meta charset=\"utf-8\">\n        <title>Error response</title>\n    </head>\n    <body>\n        <h1>Error response</h1>\n        <p>Error code: 501</p>\n        <p>Message: Unsupported method ('{}').</p>\n        <p>Error code explanation: 501 - Server does not support this operation.</p>\n    </body>\n</html>\n",
+        method.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")); // Python は html.escape(quote=False)
     Response::builder()
         .status(StatusCode::NOT_IMPLEMENTED)
         .header("Content-Type", "text/html;charset=utf-8")
