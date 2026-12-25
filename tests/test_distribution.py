@@ -192,3 +192,15 @@ class FlashLinesDistributionTest(TempEnv):
         from graphapp import dash_store
         c = dash_store.normalize({})["common"]
         self.assertEqual((c["flash"], c["flash_follow"], c["flash_lines"]), (True, True, []))
+
+
+class FlashDirDistributionTest(TempEnv):
+    def test_flash_dir_is_offered_by_default_and_reaches_other_terminal(self):
+        item = next(i for i in distribution.summary()["items"] if i["key"] == config.KEY_FLASH_DIR)
+        self.assertEqual(item["label"], "ライン速報の置き場所")
+        self.assertTrue(item["default"])                      # 既定でチェックが入る
+        user_settings.save(config.KEY_FLASH_DIR, r"\\srv\共有\ライン速報")
+        self.assertTrue(distribution.export(config.DEFAULT_ADMIN_PASSWORD, [config.KEY_FLASH_DIR], admin=True).ok)
+        user_settings.path().unlink()                         # 配った先(まっさらな端末)
+        self.assertEqual(distribution.apply_on_start().applied, ["ライン速報の置き場所"])
+        self.assertEqual(user_settings.load()[config.KEY_FLASH_DIR], r"\\srv\共有\ライン速報")
