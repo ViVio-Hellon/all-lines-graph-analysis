@@ -1,4 +1,4 @@
-/* 設定タブ。判断はサーバ(graphapp/settings_view.py)── ここは並べて送るだけ。 */
+/* 設定タブ。判断はサーバ(core/src/settings_view.rs)── ここは並べて送るだけ。 */
 "use strict";
 
 const $ = (id) => document.getElementById(id);

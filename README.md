@@ -9,21 +9,22 @@
 
 ## 動かし方
 
-**追加ライブラリは要りません**(各ラインPCの Python に入れられないため、標準ライブラリだけ)。
+**exe 1つで動きます。Python も追加ライブラリも要りません**(ネットに出られないPCでも動く)。
 
 | | |
 |---|---|
 | `全ライン グラフ分析.exe` | **デスクトップ版(ふだんはこれ)**。専用の窓で動き、**ポートを使わない**。作りは [docs/デスクトップ版.md](docs/デスクトップ版.md) |
-| `Start.vbs` | 予備のブラウザ版(コンソールを出さない。127.0.0.1 で待ち受け、ブラウザで開く) |
+| `Start.vbs` | 予備のブラウザ版(同じフォルダの exe を `--browser` で起こす。コンソールを出さない。127.0.0.1 で待ち受け、ブラウザで開く) |
 | `start.bat` | 予備のブラウザ版の診断起動(経過を表示)。`start.bat --check` で設定と大本のたどり方を表示して終わる |
 
 **ブラウザ版とデスクトップ版は同時に動きません。** どちらを後から開いても、理由を出して止まります。
 
 ```
-全ライン グラフ分析.exe(Rust/Tauri) … 窓・Python の起動と見張り・多重起動と排他・閉じるときの確認
-  └ 標準入出力 → bridge.py(Python) … ポート無しの入口
-Start.vbs / start.bat → start_app.py … ブラウザ版(127.0.0.1)
-  どちらも → graphapp.server.Exchange(同じ振り分け)→ graphapp/(標準ライブラリだけ)
+全ライン グラフ分析.exe(Rust・1つ)
+  ├ デスクトップ版(既定): 窓(Tauri / WebView2)──app://…──▶ 振り分け(ポートを開かない)
+  └ ブラウザ版(--browser): 127.0.0.1 で待ち受け(Axum)──▶ 同じ振り分け
+振り分け・集計CSV・式・保存・設定・配布設定・ログ … core/(alg-core)
+画面(HTML/CSS/JS)… web/(exe に埋め込む)
 グラフは自前の SVG で描く(CDN を使わないので、ネットに出られないPCでも動く)
 ```
 
@@ -45,11 +46,11 @@ Start.vbs / start.bat → start_app.py … ブラウザ版(127.0.0.1)
 | 保存 | 新規・上書き・別名・複製・削除・呼び出し。前回開いたものを起動時に開く。別の窓が先に保存していたら上書きしない |
 | 出力 | 印刷・PDF(印刷画面で「PDFに保存」)、CSV・画像(設定の「CSV・画像の書き出し先」へ書く。ブラウザのダウンロードは使わない) |
 
-項目ごとの出どころ(CSVのどの列か)と、まとめ方は `graphapp/metrics.py` の冒頭にあります。
+項目ごとの出どころ(CSVのどの列か)と、まとめ方は `core/src/metrics.rs` の冒頭にあります。
 見本データで試すときは次のとおりです(作り物の数です)。
 
 ```bash
-python -m tests.sample_data 見本\集計出力 120
+cd core && cargo run --example sample_data -- 見本\集計出力 120
 ```
 
 ## 設定タブ
@@ -65,7 +66,7 @@ all-tools の集計CSVは次の形で書き出されます(`tools/nippou/nippou/
 ```
 
 **設定するのは `<大本>` だけ**です。ライン・年月・日のフォルダはアプリがたどります
-(`graphapp/agg_store.py`)。
+(`core/src/agg_store.rs`)。
 
 * 大本の下の `<フォルダ>\集計\` を持つものがライン(L-2 が L-10 より先に並ぶ)
 * 期間の外の年月フォルダは開かない(共有では開くだけで遅い)
@@ -115,7 +116,7 @@ all-tools の `distribution.py` と同じ決まりです。
 * ツール名のフォルダ + ファイル名にツール名と端末名(all-tools の `log_names.py` と同じ形)
 * 設定の先に書けなければこの端末(`%LOCALAPPDATA%\AllLinesGraph\logs`)へ書き、理由を画面に出す
 * パスを変えたら再起動せずに書き先を移す
-* 取得時間・対象期間・ラインは `logging_setup.timed()` で1行に残す(要件定義 8 のログ)
+* 取得時間・対象期間・ラインは `logging::Timed`(`core/src/logging.rs`) で1行に残す(要件定義 8 のログ)
 
 ## この端末だけのもの
 
@@ -127,8 +128,17 @@ all-tools の `distribution.py` と同じ決まりです。
   work\<yyyy.mm>\            CSV・画像(書き出し先を決めていないとき)
 ```
 
+Python 版(Microsoft Store 版の Python)で使っていた設定・ダッシュボードが
+`%LOCALAPPDATA%\Packages\PythonSoftwareFoundation.Python…\LocalCache\Local\AllLinesGraph\` にあれば、
+初回の起動で上の置き場所へ写します(写し元は消さない。こちらに既にあるファイルは上書きしない)。
+SQLite の表・設定ファイル・配布設定・ログの形は Python 版と同じなので、そのまま読めます。
+
 ## テスト
 
 ```bash
-python -m unittest discover -s tests -t .
+cd core && cargo test -- --test-threads=1      # 業務の処理・振り分け・HTTP・起動用ファイル
+cd src-tauri && cargo test && cargo build      # exe
+ALG_SMOKE_EXE=src-tauri/target/debug/AllLinesGraph cargo test --test smoke_exe -- --nocapture   # core で。exe を起動して確かめる
 ```
+
+GitHub Actions(`.github/workflows/desktop-windows.yml`)が Windows で上の3つを流し、`AllLinesGraph.exe` を成果物にします。

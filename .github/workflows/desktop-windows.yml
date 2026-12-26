@@ -1,8 +1,8 @@
-# デスクトップ版(全ライン グラフ分析.exe)を Windows で作って確かめる。
-#   1. Python の試験(Windows・追加ライブラリなし)
-#   2. Rust の試験と exe の作成
-#   3. exe を本当に起動して確かめる(scripts/desktop_smoke.py: 待ち受けない・2つ目は開かない・
-#      ブラウザ版は止まる・exe を止めると Python も終わる)
+# 全ライン グラフ分析.exe を Windows で作って確かめる(Python は使わない)。
+#   1. 業務の処理(core / alg-core)の試験: 集計の読み方・式・保存・配布設定・ログ・振り分け・HTTP
+#   2. exe(src-tauri)の試験と作成
+#   3. exe を本当に起動して確かめる(core/tests/smoke_exe.rs: デスクトップ版は待ち受けない・
+#      2つ目は開かない・ブラウザ版と同時に動かない・--browser が画面と API を返す・--check)
 # 成果物 AllLinesGraph-windows に AllLinesGraph.exe が入る。配るときは Start.vbs と同じフォルダに
 # 「全ライン グラフ分析.exe」の名前で置く(docs/デスクトップ版.md)。
 name: desktop-windows
@@ -13,36 +13,30 @@ on:
   workflow_dispatch:
 
 jobs:
-  python-tests:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: 試験(標準ライブラリだけ)
-        run: python -m unittest discover -s tests -t . -v
-
   desktop:
     runs-on: windows-latest
-    needs: python-tests
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-      - name: Rust の試験
+          workspaces: |
+            core
+            src-tauri
+      - name: 業務の処理の試験(core)
+        working-directory: core
+        run: cargo test -- --test-threads=1
+      - name: exe の試験
         working-directory: src-tauri
         run: cargo test
       - name: exe を作る
         working-directory: src-tauri
         run: cargo build --release
       - name: exe を起動して確かめる
-        run: python -X utf8 -u scripts/desktop_smoke.py --exe src-tauri/target/release/AllLinesGraph.exe
+        working-directory: core
+        env:
+          ALG_SMOKE_EXE: src-tauri/target/release/AllLinesGraph.exe
+        run: cargo test --test smoke_exe -- --nocapture
       - uses: actions/upload-artifact@v4
         with:
           name: AllLinesGraph-windows

@@ -1,4 +1,4 @@
-/* ダッシュボード。数と判断はサーバ(graphapp/dashboard.py・metrics.py)── ここは並べて描くだけ。
+/* ダッシュボード。数と判断はサーバ(core/src/dashboard.rs・metrics.rs)── ここは並べて描くだけ。
  *
  * 構成(保存するもの)= { common: 共通条件, charts: [グラフ] }
  *   グラフ.own に入っている条件だけが「このグラフだけ」。入っていなければ共通条件に従う

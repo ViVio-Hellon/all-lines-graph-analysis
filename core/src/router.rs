@@ -47,7 +47,7 @@ fn admin_open() {
     *ADMIN.lock().unwrap() = Some(Instant::now() + ADMIN_IDLE);
 }
 
-fn admin_close() {
+pub fn admin_close() {
     *ADMIN.lock().unwrap() = None;
 }
 
