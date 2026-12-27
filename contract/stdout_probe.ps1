@@ -23,7 +23,7 @@ function Run([string]$File, [string]$Arguments, [int]$WantCode, [string]$Label) 
     return $lines
 }
 $exe = Join-Path $Dir 'AllLinesGraph.exe'
-$json = Run $exe '--status' 1 'exe --status'
+$json = @(Run $exe '--status' 1 'exe --status')
 if ($json.Count -eq 1) { $s = $json[0] | ConvertFrom-Json; if ($s.state -ne 'stopped') { $fail++ } }
 [void](Run $exe '--status --text' 1 'exe --status --text')
 [void](Run $exe '--stop' 0 'exe --stop (not running)')
