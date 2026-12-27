@@ -51,4 +51,31 @@
   };
   global.UI = UI;
   global.ALGDesktop = ALGDesktop;
+
+  /* 生存の合図と「保存していない変更」をサーバーへ知らせる(連携契約 v1 §6)。
+   * 未保存があれば --stop は止めずに 3 を返す。ブラウザ版は画面が全部閉じられたら自分で終わる。
+   * 画面ごとの未保存の判定は UI.dirty = () => true/false で各画面が決める。 */
+  const PAGE = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let sent = null;
+  function report(closed) {
+    let dirty = false;
+    try { dirty = !!(UI.dirty && UI.dirty()); } catch (e) { dirty = false; }
+    sent = dirty;
+    const body = JSON.stringify({ page: PAGE, dirty: dirty, closed: !!closed });
+    // 閉じる・移るときは sendBeacon(ページが消えても届く)。使えなければ fetch
+    if (closed && navigator.sendBeacon && navigator.sendBeacon("/api/client/state", new Blob([body], { type: "application/json" }))) return;
+    try {
+      fetch("/api/client/state", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: body, keepalive: true }).catch(() => {});
+    } catch (e) { /* 知らせられなくても画面は動く */ }
+  }
+  global.addEventListener("load", () => report(false));
+  global.addEventListener("pageshow", () => report(false));
+  global.addEventListener("pagehide", () => report(true));
+  setInterval(() => report(false), 10000);
+  setInterval(() => {
+    let d = false;
+    try { d = !!(UI.dirty && UI.dirty()); } catch (e) { d = false; }
+    if (d !== sent) report(false);
+  }, 1000);
 })(window);

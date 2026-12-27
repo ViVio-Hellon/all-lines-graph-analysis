@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use crate::dash_store::DashError;
 use crate::dashboard::RequestError;
-use crate::{admin_password, agg_store, config, dash_store, dashboard, distribution, flash_report, logging, pyjson, pyval, settings_view};
+use crate::{admin_password, agg_store, app_config, config, dash_store, dashboard, distribution, flash_report, logging, pyjson, pyval, settings_view};
 
 #[derive(RustEmbed)]
 #[folder = "../web/"]
@@ -285,6 +285,10 @@ fn get(req: &Request) -> Reply {
     match path.as_str() {
         "/" | "/dashboard" => static_file("dashboard.html"),
         "/settings" => static_file("settings.html"),
+        // 連携契約 v1 §4: ランチャーが開く前に確かめる
+        "/api/health" => Reply::json(&json!({"app_id": app_config::APP_ID, "pid": std::process::id(), "ready": true,
+            "mode": match req.transport { Transport::Http(_) => "browser", Transport::Bridge => "desktop" },
+            "version": app_config::VERSION}), 200),
         "/api/flash" => Reply::json(&flash_report::read_all(config::flash_report_dir().as_deref(), None, None), 200),
         "/api/dash/meta" => Reply::json(&dashboard::meta(), 200),
         "/api/dash/list" => match dash_store::list_all(&qs("q")) {
@@ -357,6 +361,12 @@ fn post(req: &Request) -> Reply {
     }
     let (path, _) = split_target(req.target);
     let body = req.body_json();
+    if path == "/api/client/state" {
+        // 画面の生存の合図と「保存していない変更」(連携契約 v1 §6: 未保存なら --stop は 3)
+        crate::control::client_report(&pyval::str_or(body.get("page"), ""), body.get("dirty").map(pyval::truthy).unwrap_or(false), body.get("closed").map(pyval::truthy).unwrap_or(false));
+        return Reply::json(&json!({"ok": true}), 200);
+    }
+    let _busy = crate::control::Busy::start(); // 書き込み・書き出しの間は止めない
     if path.starts_with("/api/dash/") {
         return match dash(&path, &body) {
             Ok(v) => Reply::json(&v, 200),

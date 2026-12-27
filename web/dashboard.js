@@ -15,6 +15,7 @@ const GAP = 8;
 let META = null;          // 項目の一覧・ライン・直
 let DASH = null;          // {id, name, revision, config}
 let SAVED = "";           // 保存したときの構成(未保存の変更を見分ける)
+let OPENED = "";          // 開いたときの構成(まだ保存していないものを、開いてから変えたか)
 let ACTIVE = null;        // 設定を開いているグラフの id
 const CACHE = new Map();  // 条件 → 取得結果
 
@@ -155,6 +156,9 @@ function markDirty() {
   $("dirty").hidden = !dirty;
   document.title = `${dirty ? "● " : ""}${DASH.name} | 全ライン グラフ分析`;
 }
+/* 停止の判定(連携契約 v1 §6)。まだ保存していないものは「開いてから利用者が変えたか」で見る
+ * (まっさらな端末の最初のダッシュボードを開いただけでは、失うものが無い)。窓の × の確かめは今までどおり */
+UI.dirty = () => !!(DASH && JSON.stringify(C()) !== (SAVED || OPENED));
 window.addEventListener("beforeunload", (e) => { if (DASH && JSON.stringify(C()) !== SAVED) { e.preventDefault(); e.returnValue = ""; } });
 ALGDesktop.hasUnsaved = () => !!DASH && JSON.stringify(C()) !== SAVED;   // デスクトップ版の窓の ×
 
@@ -712,6 +716,7 @@ $("dr-color-line").onchange = () => { if ($("dr-color-line").checked) activeChar
 function use(item) {
   DASH = { id: item.id ?? null, name: item.name, revision: item.revision ?? null, config: item.config };
   SAVED = item.id ? JSON.stringify(item.config) : "";
+  OPENED = JSON.stringify(item.config);
   $("dash-name").textContent = DASH.name;
   ACTIVE = null; $("drawer").hidden = true;
   ["dash-dup", "dash-del"].forEach((id) => { $(id).disabled = !DASH.id; });

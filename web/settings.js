@@ -318,3 +318,6 @@ async function load() {
   try { tab = localStorage.getItem("alg.settings.tab") || "paths"; } catch (e) { /* 使えなくてよい */ }
   load().then(() => selectTab(document.querySelector(`.tab[data-tab="${tab}"]`) ? tab : "paths"));
 })();
+
+/* 保存していない欄があるか(連携契約 v1: 未保存なら止めない) */
+UI.dirty = () => Array.from(document.querySelectorAll("input[data-saved]")).some((i) => i.value !== i.dataset.saved);

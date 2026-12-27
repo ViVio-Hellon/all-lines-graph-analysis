@@ -6,6 +6,9 @@
 //! AllLinesGraph.exe --browser    ブラウザ版(予備): 127.0.0.1 で待ち受けてブラウザで開く
 //!                                (Start.vbs / start.bat がこれで起こす)
 //! AllLinesGraph.exe --check      設定と集計データの大本のたどり方を表示して終わる(診断)
+//! AllLinesGraph.exe --status [--text]   状態(連携契約 v1 §5)。0 = 使える / 2 = 準備中 / 1 = 動いていない
+//! AllLinesGraph.exe --stop [--force]    停止(§6)。0 = 止めた / 3 = 処理中・未保存なので止めなかった / 1 = 失敗
+//! … --launcher-protocol 1         ランチャー管理下(§2・§3)。標準出力に通知(JSON Lines)を書き、窓・ブラウザを自分で出さない
 //! ```
 //!
 //! - **同時に動かさない**: どちらを後から開いても止まる(`alg_core::instance`)
@@ -19,7 +22,7 @@ use std::thread;
 use std::time::Duration;
 
 use alg_core::instance::{self, Outcome, BROWSER, DESKTOP};
-use alg_core::{app_config, launch, router, web};
+use alg_core::{app_config, control, launch, router, web};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -35,7 +38,20 @@ struct Shared {
     close_acked: AtomicBool,
 }
 
-/// コンソールから起こされたとき(start.bat・--check)は、そのコンソールへ書けるようにする
+/// 標準出力がどこにもつながっていないか(GUI の exe をコンソールから素で起こしたとき)。
+/// パイプ・ファイルにつながっているとき(ランチャー・bat の取り込み)は、それをそのまま使う
+#[cfg(windows)]
+fn stdout_missing() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n: u32) -> *mut std::ffi::c_void;
+    }
+    let h = unsafe { GetStdHandle(-11i32 as u32) }; // STD_OUTPUT_HANDLE
+    h.is_null() || h as isize == -1
+}
+
+/// コンソールから起こされたとき(start.bat・--check)は、そのコンソールへ書けるようにする。
+/// 標準出力がパイプのとき(ランチャーが読むとき)は付け替えない
 fn attach_console() {
     #[cfg(windows)]
     unsafe {
@@ -43,15 +59,17 @@ fn attach_console() {
         extern "system" {
             fn AttachConsole(pid: u32) -> i32;
         }
-        AttachConsole(u32::MAX); // ATTACH_PARENT_PROCESS
+        if stdout_missing() {
+            AttachConsole(u32::MAX); // ATTACH_PARENT_PROCESS
+        }
     }
 }
 
-/// 窓がまだ無いときの知らせ(OS の窓で)
+/// 窓がまだ無いときの知らせ(OS の窓で)。ランチャー管理下では出さない(通知の error で伝える)
 fn notice(text: &str) {
     eprintln!("{text}");
     // ALG_QUIET=1 は窓を出さない(押す人のいない自動の確認で止まらないように)
-    if std::env::var("ALG_QUIET").map(|v| !v.trim().is_empty()).unwrap_or(false) {
+    if control::launcher() || std::env::var("ALG_QUIET").map(|v| !v.trim().is_empty()).unwrap_or(false) {
         return;
     }
     #[cfg(windows)]
@@ -63,6 +81,25 @@ fn notice(text: &str) {
         let t: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
         let c: Vec<u16> = TITLE.encode_utf16().chain(std::iter::once(0)).collect();
         MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), 0x40);
+    }
+}
+
+/// 同じモードでもう動いている(連携契約 v1 §3): 動いている方の ready(reused)を出して 0 で終わる
+fn reused(mode: &str) -> i32 {
+    let s = control::wait_ready(Duration::from_secs(30));
+    match s.pid {
+        Some(pid) if s.state != "starting" && s.state != "stopped" => {
+            let mut extra = serde_json::json!({"reused": true});
+            if mode == "browser" {
+                extra["url"] = serde_json::json!(s.url);
+            }
+            control::emit("ready", mode, pid, extra);
+            0
+        }
+        _ => {
+            control::emit_error(mode, "internal", "もう動いている方の準備が終わりません。");
+            1
+        }
     }
 }
 
@@ -84,12 +121,19 @@ fn run_browser(args: &[String]) -> i32 {
         let text = instance::message(BROWSER, outcome);
         alg_core::logging::launch(alg_core::logging::Level::Warning, &format!("起動しません: {text}"));
         if outcome == Outcome::DesktopRunning {
+            if control::launcher() {
+                control::emit_error("browser", "already_running_other_mode", text);
+                return 2;
+            }
             notice(text);
             // exe をもう一度起こすと、single-instance が開いている窓を前に出して終わる
             if let Ok(me) = std::env::current_exe() {
                 let _ = std::process::Command::new(me).spawn();
             }
             return 2;
+        }
+        if control::launcher() {
+            return reused("browser");
         }
         let url = web::running_url();
         if !url.is_empty() && !no_browser {
@@ -100,11 +144,14 @@ fn run_browser(args: &[String]) -> i32 {
         return 0;
     }
     let _held = held;
+    control::begin("browser");
     launch::startup("ブラウザ版");
     let port = args.iter().position(|a| a == "--port").and_then(|i| args.get(i + 1)).and_then(|p| p.parse().ok());
     match web::run(port, !no_browser) {
         Ok(()) => 0,
         Err(e) => {
+            control::emit_error("browser", "bind_failed", &format!("ブラウザ版を始められませんでした: {e}"));
+            control::finish();
             notice(&format!("ブラウザ版を始められませんでした: {e}"));
             1
         }
@@ -114,11 +161,17 @@ fn run_browser(args: &[String]) -> i32 {
 fn run_desktop() {
     let (outcome, held) = instance::acquire(DESKTOP, app_config::APP_ID);
     if outcome == Outcome::BrowserRunning {
-        notice(instance::message(DESKTOP, outcome));
-        return;
+        let text = instance::message(DESKTOP, outcome);
+        control::emit_error("desktop", "already_running_other_mode", text);
+        notice(text);
+        std::process::exit(2);
+    }
+    if outcome == Outcome::DesktopRunning && control::launcher() {
+        std::process::exit(reused("desktop"));
     }
     let _held = held; // 終わるまで握る(DesktopRunning のときは single-instance が前に出して終わる)
     if outcome == Outcome::Go {
+        control::begin("desktop");
         launch::startup("デスクトップ版");
     }
     let shared = Arc::new(Shared { close_acked: AtomicBool::new(false) });
@@ -164,6 +217,9 @@ fn run_desktop() {
                 notice("全ライン グラフ分析はもう開いています。開いている窓を使ってください。");
                 std::process::exit(0);
             }
+            // --stop で止まるとき(未保存・処理中が無いと確かめたあと): 窓を閉じて終わる
+            let handle = app.handle().clone();
+            control::set_exit_hook(move || handle.exit(0));
             let url = START_URL.parse().expect("URL");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
                 .title(TITLE)
@@ -195,6 +251,7 @@ fn run_desktop() {
 
     app.run(|_app, event| {
         if let tauri::RunEvent::Exit = event {
+            control::finish();
             alg_core::logging::info("", "終了しました");
         }
     });
@@ -203,16 +260,28 @@ fn run_desktop() {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
-    if has("--check") || has("--console") || has("--version") {
+    let launcher = args.iter().position(|a| a == "--launcher-protocol").and_then(|i| args.get(i + 1)).map(|v| v == "1").unwrap_or(false);
+    control::set_launcher(launcher);
+    if has("--check") || has("--console") || has("--version") || has("--status") || has("--stop") {
         attach_console();
     }
     if has("--version") {
-        println!("{} {}", app_config::DISPLAY_NAME, app_config::VERSION);
+        control::out_line(&format!("{} {}", app_config::DISPLAY_NAME, app_config::VERSION));
         return;
+    }
+    if has("--status") {
+        let (line, code) = control::status(has("--text"));
+        control::out_line(&line);
+        std::process::exit(code);
+    }
+    if has("--stop") {
+        let (line, code) = control::stop(has("--force"));
+        control::out_line(&line);
+        std::process::exit(code);
     }
     if has("--check") {
         launch::startup("診断");
-        print!("{}", launch::check_report());
+        control::out_line(launch::check_report().trim_end());
         return;
     }
     if has("--browser") {

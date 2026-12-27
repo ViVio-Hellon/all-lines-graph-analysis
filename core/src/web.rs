@@ -72,18 +72,9 @@ pub fn app(port: u16) -> Router {
 
 /// 待ち受けを作る。port = None なら 8741 から空いている番号、Some(0) は OS に任せる。
 pub async fn bind(port: Option<u16>) -> std::io::Result<tokio::net::TcpListener> {
-    if let Some(p) = port {
-        return tokio::net::TcpListener::bind((app_config::HOST, p)).await;
-    }
-    let mut last = None;
-    for offset in 0..app_config::PORT_RETRY {
-        match tokio::net::TcpListener::bind((app_config::HOST, app_config::PORT + offset)).await {
-            Ok(l) => return Ok(l),
-            Err(e) => last = Some(e),
-        }
-    }
-    Err(std::io::Error::new(std::io::ErrorKind::AddrInUse,
-        format!("待ち受けの番号が空いていません({}〜): {}", app_config::PORT, last.map(|e| e.to_string()).unwrap_or_default())))
+    // 連携契約 v1 §4: ポート0で OS に選ばせ、このリスナーをそのままサーバーへ渡す。
+    // 決まった番号へ戻る道は持たない(--port は試験用だけ)
+    tokio::net::TcpListener::bind((app_config::HOST, port.unwrap_or(0))).await
 }
 
 /// ブラウザ版を動かす(止まるまで戻らない)。open_browser でダッシュボードを開く。
@@ -98,17 +89,29 @@ pub fn run(port: Option<u16>, open_browser: bool) -> Result<(), String> {
         let url = format!("http://{}:{}/dashboard", app_config::HOST, actual);
         logging::launch(logging::Level::Info, &format!("待ち受けを始めました: {url}"));
         let _ = std::fs::write(runtime_file(), crate::pyjson::dumps(&json!({"url": url})));
-        logging::info("", &format!("起動しました: {}(端末 {})", url, app_config::terminal_name()));
-        println!("{url}");
-        if open_browser {
-            let _ = webbrowser::open(&url);
+        logging::info("", &format!("起動しました: {}(端末 {}{})", url, app_config::terminal_name(),
+                                   if crate::control::launcher() { "・ランチャー管理下" } else { "" }));
+        let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+        let stop2 = stop.clone();
+        crate::control::set_exit_hook(move || stop2.notify_one());
+        // 契約の url は入口(/)。/ はダッシュボードを返し、url + api/health で確かめられる
+        crate::control::ready_browser(&format!("http://{}:{}/", app_config::HOST, actual));
+        if !crate::control::launcher() {
+            crate::control::out_line(&url); // start.bat の窓に出す
+            if open_browser {
+                let _ = webbrowser::open(&url); // 待ち受けを始めてから開く
+            }
         }
         let served = axum::serve(listener, app(actual).into_make_service_with_connect_info::<SocketAddr>())
-            .with_graceful_shutdown(async {
-                let _ = tokio::signal::ctrl_c().await;
+            .with_graceful_shutdown(async move {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = stop.notified() => {}
+                }
             })
             .await;
         let _ = std::fs::remove_file(runtime_file());
+        crate::control::finish();
         logging::info("", "終了しました");
         served.map_err(|e| e.to_string())
     })

@@ -264,3 +264,19 @@ fn browser_version_over_real_http() {
     assert!(r.starts_with("HTTP/1.1 200") && r.contains("\"ok\": true"), "{}", &r[..r.len().min(400)]);
     drop(rt);
 }
+
+/// 連携契約 v1 §4: ランチャーが開く前に確かめる口
+#[test]
+fn health_answers_app_id_pid_and_mode() {
+    let _e = env();
+    let h = get("/api/health");
+    assert_eq!(h["app_id"], "all-lines-graph-analysis");
+    assert_eq!(h["pid"], json!(std::process::id()));
+    assert_eq!((h["ready"].as_bool(), h["mode"].as_str()), (Some(true), Some("browser")));
+    let (s, _, body) = call("GET", "/api/health", None, Transport::Bridge, None);
+    assert_eq!(s, 200);
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["mode"], "desktop");
+    // 画面の知らせはよそのオリジンからは受けない
+    assert_eq!(call("POST", "/api/client/state", Some(json!({"page": "p", "dirty": true})), Transport::Http(8741), Some("http://evil.example")).0, 403);
+    assert_eq!(post("/api/client/state", json!({"page": "p", "dirty": true}))["ok"], true);
+}

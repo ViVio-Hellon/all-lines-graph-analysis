@@ -76,6 +76,23 @@ pub fn acquire(kind: &str, app_id: &str) -> (Outcome, Option<Held>) {
     }
 }
 
+/// どちらかの版が動いているか(錠を握らずに見る)
+pub fn running(app_id: &str) -> bool {
+    sys::exists(&names(app_id).instance)
+}
+
+/// 動いている版(browser / desktop)。分からなければ None
+pub fn running_kind(app_id: &str) -> Option<&'static str> {
+    let n = names(app_id);
+    if sys::exists(&n.browser) {
+        Some(BROWSER)
+    } else if sys::exists(&n.desktop) {
+        Some(DESKTOP)
+    } else {
+        None
+    }
+}
+
 /// 止まるときに出す文(Python 版と同じ)
 pub fn message(kind: &str, outcome: Outcome) -> &'static str {
     match (kind == BROWSER, outcome) {

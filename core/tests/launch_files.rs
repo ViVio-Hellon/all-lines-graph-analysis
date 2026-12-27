@@ -22,9 +22,27 @@ fn cp932_crlf_and_call_exe_in_browser_mode() {
 
 #[test]
 fn bat_sets_codepage_before_non_ascii() {
-    let raw = std::fs::read(root().join("start.bat")).unwrap();
-    let pos = raw.windows(8).position(|w| w == b"chcp 932").unwrap();
-    assert!(raw[..pos].is_ascii());
+    for name in ["start.bat", "stop.bat", "launcher_check.bat", "launcher_stop.bat"] {
+        let raw = std::fs::read(root().join(name)).unwrap();
+        let pos = raw.windows(8).position(|w| w == b"chcp 932").unwrap();
+        assert!(raw[..pos].is_ascii(), "{name}");
+    }
+}
+
+/// 連携契約 v1 §8: 入口は exe の呼び出しだけ・終了コードをそのまま返す・pause を置かない
+#[test]
+fn launcher_entries_call_exe_and_return_its_code() {
+    for (name, args) in [("launcher_check.bat", "--status --text"), ("launcher_stop.bat", "--stop %*"), ("stop.bat", "--stop %*")] {
+        let raw = std::fs::read(root().join(name)).unwrap();
+        let (text, _, bad) = encoding_rs::SHIFT_JIS.decode(&raw);
+        assert!(!bad, "{name}");
+        let stripped = String::from_utf8_lossy(&raw).replace("\r\n", "");
+        assert!(!stripped.contains('\n'), "{name} に LF だけの改行がある");
+        assert!(text.contains(&format!("start \"\" /b /wait \"%EXE%\" {args}")), "{name}");
+        assert!(text.contains("exit /b %errorlevel%"), "{name}");
+        assert!(!text.to_lowercase().contains("pause"), "{name}");
+        assert!(text.contains("全ライン グラフ分析.exe") && text.contains("AllLinesGraph.exe"), "{name}");
+    }
 }
 
 #[test]

@@ -24,3 +24,4 @@ pub mod store_migrate;
 pub mod instance;
 pub mod launch;
 pub mod web;
+pub mod control;

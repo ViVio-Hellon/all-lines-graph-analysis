@@ -1,7 +1,8 @@
 # 全ライン グラフ分析.exe を Windows で作って確かめる(Python は使わない)。
 #   1. 業務の処理(core / alg-core)の試験: 集計の読み方・式・保存・配布設定・ログ・振り分け・HTTP
 #   2. exe(src-tauri)の試験と作成
-#   3. exe を本当に起動して確かめる(core/tests/smoke_exe.rs: デスクトップ版は待ち受けない・
+#   3. 標準出力の確認(contract/stdout_probe.ps1)と、連携契約 v1 の確認(contract/contract_check.ps1 -Strict)
+#   4. exe を本当に起動して確かめる(core/tests/smoke_exe.rs: デスクトップ版は待ち受けない・
 #      2つ目は開かない・ブラウザ版と同時に動かない・--browser が画面と API を返す・--check)
 # 成果物 AllLinesGraph-windows に AllLinesGraph.exe が入る。配るときは Start.vbs と同じフォルダに
 # 「全ライン グラフ分析.exe」の名前で置く(docs/デスクトップ版.md)。
@@ -32,6 +33,24 @@ jobs:
       - name: exe を作る
         working-directory: src-tauri
         run: cargo build --release
+      # run: の中は英数字だけ(Actions の一時スクリプトは BOM が無く、日本語が化ける)
+      - name: 配る形に並べる(exe と入口の bat)
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src-tauri/target/release/AllLinesGraph.exe dist/
+          Copy-Item *.bat dist/
+          Copy-Item Start.vbs dist/
+      - name: 標準出力がパイプと bat で取れる(契約 2・8)
+        shell: powershell
+        env:
+          ALG_QUIET: "1"
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File contract/stdout_probe.ps1 -Dir dist
+      - name: 連携契約 v1 の確認(デスクトップ版・ブラウザ版、-Strict)
+        shell: powershell
+        env:
+          ALG_QUIET: "1"
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File contract/contract_check.ps1 -Exe dist/AllLinesGraph.exe -AppId all-lines-graph-analysis -Modes desktop,browser -Strict
       - name: exe を起動して確かめる
         working-directory: core
         env:
@@ -40,4 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: AllLinesGraph-windows
-          path: src-tauri/target/release/AllLinesGraph.exe
+          path: |
+            dist/AllLinesGraph.exe
+            dist/*.bat
+            dist/Start.vbs

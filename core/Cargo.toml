@@ -28,7 +28,7 @@ gethostname = "0.5"
 rust-embed = "8"
 mime_guess = "2"
 axum = { version = "0.7", default-features = false, features = ["http1", "tokio", "query", "json"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "signal", "sync"] }
 webbrowser = "1"
 percent-encoding = "2"
 
