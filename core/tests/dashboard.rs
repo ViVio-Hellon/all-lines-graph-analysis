@@ -378,6 +378,7 @@ fn daily_backup_keeps_seven_and_is_readable() {
     let con = rusqlite::Connection::open(&first).unwrap();
     let name: String = con.query_row("SELECT name FROM dashboards", [], |r| r.get(0)).unwrap();
     assert_eq!(name, "朝会");
+    drop(con); // Windows では開いたままのファイルを消せない
     for day in 2..=10 {
         dash_store::backup_daily(d(2026, 12, day)).unwrap();
     }
