@@ -61,7 +61,8 @@
     let dirty = false;
     try { dirty = !!(UI.dirty && UI.dirty()); } catch (e) { dirty = false; }
     sent = dirty;
-    const body = JSON.stringify({ page: PAGE, dirty: dirty, closed: !!closed });
+    // hidden: 裏にあるか。裏のタブはブラウザが休ませて合図が止まるので、サーバーは長く待つ
+    const body = JSON.stringify({ page: PAGE, dirty: dirty, closed: !!closed, hidden: document.visibilityState === "hidden" });
     // 閉じる・移るときは sendBeacon(ページが消えても届く)。使えなければ fetch
     if (closed && navigator.sendBeacon && navigator.sendBeacon("/api/client/state", new Blob([body], { type: "application/json" }))) return;
     try {
@@ -72,6 +73,7 @@
   global.addEventListener("load", () => report(false));
   global.addEventListener("pageshow", () => report(false));
   global.addEventListener("pagehide", () => report(true));
+  document.addEventListener("visibilitychange", () => report(false));   // 裏に回る前に知らせる
   setInterval(() => report(false), 10000);
   setInterval(() => {
     let d = false;

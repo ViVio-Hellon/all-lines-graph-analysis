@@ -30,6 +30,8 @@ use crate::{app_config, instance, logging};
 pub const PROTOCOL: i64 = 1;
 /// 画面からの合図がこれだけ途切れたら、その画面は無いとみなす(裏のタブはタイマーが1分ごとに落とされる)
 const PAGE_LAPSE: Duration = Duration::from_secs(180);
+/// 最後の合図が「裏」(ブラウザが裏のタブを休ませて合図が止まる)なら、ここまで待つ
+const HIDDEN_LAPSE: Duration = Duration::from_secs(12 * 60 * 60);
 /// ブラウザ版: 画面が1つも無くなってから終わるまで(画面の行き来・読み直しで終わらないように)
 const EMPTY_GRACE: Duration = Duration::from_secs(15);
 /// 見回りの間がこれより空いたらスリープとみなす
@@ -195,6 +197,28 @@ struct Page {
     last_seen: SystemTime,
     dirty: bool,
     closed: bool,
+    /// 最後の合図のとき、画面が裏にあったか(visibilitychange)
+    hidden: bool,
+}
+
+/// 画面がまだあるとみなすか。最後の合図が表なら3分、裏なら12時間まで待つ。閉じた知らせが来たら無い
+fn page_live(p: &Page, now: SystemTime) -> bool {
+    !p.closed && age(now, p.last_seen) < if p.hidden { HIDDEN_LAPSE } else { PAGE_LAPSE }
+}
+
+/// ブラウザ版を終えてよいか(画面が無くなってから少し待つ)。処理中・未保存(閉じた知らせの無い画面に
+/// 最後に知らされた未保存を含む)なら、合図が途切れていても終わらない
+fn browser_should_end(l: &mut Live, now: SystemTime) -> bool {
+    if l.mode != "browser" || !l.ever_page {
+        return false;
+    }
+    if l.pages.values().any(|p| page_live(p, now)) {
+        l.empty_since = None;
+        return false;
+    }
+    let since = *l.empty_since.get_or_insert(now);
+    let unsaved = l.pages.values().any(|p| !p.closed && p.dirty);
+    age(now, since) > EMPTY_GRACE && !busy_now(l, now) && !unsaved
 }
 
 struct Live {
@@ -310,14 +334,14 @@ fn ready_desktop_once() {
 }
 
 /// 画面からの知らせ(/api/client/state)
-pub fn client_report(page: &str, dirty: bool, closed: bool) {
+pub fn client_report(page: &str, dirty: bool, closed: bool, hidden: bool) {
     if page.is_empty() {
         return;
     }
     let desktop = {
         let Some(mut l) = live() else { return };
         l.ever_page = true;
-        l.pages.insert(page.into(), Page { last_seen: SystemTime::now(), dirty, closed });
+        l.pages.insert(page.into(), Page { last_seen: SystemTime::now(), dirty, closed, hidden });
         if closed {
             logging::info("連携", &format!("画面が閉じました(残り {})", l.pages.values().filter(|p| !p.closed).count()));
         }
@@ -337,7 +361,7 @@ fn assess(l: &Live, now: SystemTime) -> (bool, String) {
     if INFLIGHT.load(Ordering::SeqCst) > 0 {
         return (false, "処理中です(書き出し・読み込み)。終わってから止めてください。".into());
     }
-    let live_pages: Vec<&Page> = l.pages.values().filter(|p| !p.closed && age(now, p.last_seen) < PAGE_LAPSE).collect();
+    let live_pages: Vec<&Page> = l.pages.values().filter(|p| page_live(p, now)).collect();
     if live_pages.iter().any(|p| p.dirty) {
         return (false, "保存していない変更があります。画面で保存するか、変更を捨ててから止めてください。".into());
     }
@@ -355,7 +379,7 @@ fn busy_now(l: &Live, now: SystemTime) -> bool {
     if l.test_busy || INFLIGHT.load(Ordering::SeqCst) > 0 {
         return true;
     }
-    l.pages.values().any(|p| !p.closed && p.dirty && age(now, p.last_seen) < PAGE_LAPSE)
+    l.pages.values().any(|p| p.dirty && page_live(p, now))
 }
 
 fn write_state() {
@@ -408,17 +432,9 @@ fn watch() {
             // デスクトップ版: 画面が知らせて来なくても、しばらく経てば ready
             let fallback = l.mode == "desktop" && !l.ready && age(now, l.started_at) > DESKTOP_READY_FALLBACK;
             // ブラウザ版: 画面を閉じたら終わる(処理中・未保存なら待つ)
-            if l.mode == "browser" && l.ever_page {
-                let any = l.pages.values().any(|p| !p.closed && age(now, p.last_seen) < PAGE_LAPSE);
-                if any {
-                    l.empty_since = None;
-                } else {
-                    let since = *l.empty_since.get_or_insert(now);
-                    if age(now, since) > EMPTY_GRACE && !busy_now(&l, now) {
-                        l.stopping = true;
-                        shutdown = Some("ブラウザの画面が閉じられたので終わります");
-                    }
-                }
+            if browser_should_end(&mut l, now) {
+                l.stopping = true;
+                shutdown = Some("ブラウザの画面が閉じられたので終わります");
             }
             drop(l);
             if fallback {
@@ -633,3 +649,100 @@ pub fn uptime_secs() -> u64 {
     live().map(|l| age(SystemTime::now(), l.started_at).as_secs()).unwrap_or(0)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn live(test_busy: bool) -> Live {
+        Live {
+            mode: "browser".into(), url: String::new(), nonce: String::new(), started: 0, ready: true, ready_at: None,
+            started_at: SystemTime::now(), pages: HashMap::new(), ever_page: true, empty_since: None,
+            test_busy, stopping: false, last_written: String::new(),
+        }
+    }
+
+    fn page(l: &mut Live, id: &str, ago: Duration, now: SystemTime, dirty: bool, closed: bool, hidden: bool) {
+        l.pages.insert(id.into(), Page { last_seen: now - ago, dirty, closed, hidden });
+    }
+
+    /// 画面が無くなったと判断してから、待ち時間(15秒)を過ぎたときに終えるか
+    fn ends(l: &mut Live, now: SystemTime) -> bool {
+        if browser_should_end(l, now) {
+            return true;
+        }
+        browser_should_end(l, now + EMPTY_GRACE + Duration::from_secs(1))
+    }
+
+    const MIN: u64 = 60;
+    const HOUR: u64 = 60 * MIN;
+
+    #[test]
+    fn front_page_lapses_after_three_minutes() {
+        let now = SystemTime::now();
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(2 * MIN), now, false, false, false);
+        assert!(!ends(&mut l, now), "表で2分なら、まだ開いている");
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(4 * MIN), now, false, false, false);
+        assert!(ends(&mut l, now), "表で3分を過ぎたら閉じたとみなす");
+    }
+
+    #[test]
+    fn hidden_page_waits_up_to_twelve_hours() {
+        let now = SystemTime::now();
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(4 * MIN), now, false, false, true);
+        assert!(!ends(&mut l, now), "裏なら3分では終わらない");
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(11 * HOUR), now, false, false, true);
+        assert!(!ends(&mut l, now), "裏で11時間なら、まだ待つ");
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(12 * HOUR + MIN), now, false, false, true);
+        assert!(ends(&mut l, now), "裏で12時間を過ぎたら閉じたとみなす");
+    }
+
+    #[test]
+    fn closed_notice_ends_after_grace_as_before() {
+        let now = SystemTime::now();
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(1), now, false, true, true);
+        assert!(!browser_should_end(&mut l, now), "閉じた知らせのすぐあとは待つ(画面の行き来)");
+        assert!(browser_should_end(&mut l, now + EMPTY_GRACE + Duration::from_secs(1)), "15秒で終わる");
+    }
+
+    #[test]
+    fn another_page_still_open_keeps_running() {
+        let now = SystemTime::now();
+        let mut l = live(false);
+        page(&mut l, "a", Duration::from_secs(1), now, false, true, false);
+        page(&mut l, "b", Duration::from_secs(5 * HOUR), now, false, false, true);
+        assert!(!ends(&mut l, now));
+    }
+
+    #[test]
+    fn unsaved_or_busy_never_ends_front_or_hidden() {
+        let now = SystemTime::now();
+        for hidden in [false, true] {
+            let ago = Duration::from_secs(if hidden { 13 * HOUR } else { 4 * MIN });
+            let mut l = live(false);
+            page(&mut l, "a", ago, now, true, false, hidden);
+            assert!(!ends(&mut l, now), "未保存なら終わらない(hidden={hidden})");
+            let mut l = live(true);
+            page(&mut l, "a", ago, now, false, false, hidden);
+            assert!(!ends(&mut l, now), "処理中なら終わらない(hidden={hidden})");
+        }
+    }
+
+    #[test]
+    fn desktop_and_unvisited_browser_are_not_ended() {
+        let now = SystemTime::now();
+        let mut l = live(false);
+        l.ever_page = false;
+        assert!(!ends(&mut l, now), "画面を一度も開いていないブラウザ版(--no-browser)は終わらない");
+        let mut l = live(false);
+        l.mode = "desktop".into();
+        page(&mut l, "a", Duration::from_secs(4 * MIN), now, false, false, false);
+        assert!(!ends(&mut l, now), "デスクトップ版は窓で終わる");
+    }
+}
