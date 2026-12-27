@@ -46,11 +46,12 @@ jobs:
         env:
           ALG_QUIET: "1"
         run: powershell -NoProfile -ExecutionPolicy Bypass -File contract/stdout_probe.ps1 -Dir dist
+      # -Modes は省く(既定で desktop と browser の両方)。-File では desktop,browser が配列にならない
       - name: 連携契約 v1 の確認(デスクトップ版・ブラウザ版、-Strict)
         shell: powershell
         env:
           ALG_QUIET: "1"
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File contract/contract_check.ps1 -Exe dist/AllLinesGraph.exe -AppId all-lines-graph-analysis -Modes desktop,browser -Strict
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File contract/contract_check.ps1 -Exe dist/AllLinesGraph.exe -AppId all-lines-graph-analysis -Strict
       - name: exe を起動して確かめる
         working-directory: core
         env:
