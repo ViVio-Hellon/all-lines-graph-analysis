@@ -1,7 +1,7 @@
 //! ブラウザ版の待ち受け(Axum・127.0.0.1 だけ)。中身は `router::handle` に渡すだけ。
 //!
-//! 使われていれば次の番号(PORT_RETRY 回まで)。起動中の URL は `runtime\browser.json` に書き、
-//! 2つ目のブラウザ版はそこを開くだけで終わる(Python 版と同じ)。
+//! 待ち受けはポート0(OS が選ぶ)だけ。起動中の URL は `runtime\browser.json` と `runtime\state.json` に書き、
+//! 2つ目のブラウザ版はそこを開くだけで終わる(ランチャー管理下では ready(reused) を出す)。
 
 use std::net::SocketAddr;
 
@@ -70,7 +70,7 @@ pub fn app(port: u16) -> Router {
     Router::new().fallback(move |ConnectInfo(_addr): ConnectInfo<SocketAddr>, req: Request| serve_one(port, req))
 }
 
-/// 待ち受けを作る。port = None なら 8741 から空いている番号、Some(0) は OS に任せる。
+/// 待ち受けを作る。port = None ならポート0(OS が選ぶ)。Some(n) は試験用。
 pub async fn bind(port: Option<u16>) -> std::io::Result<tokio::net::TcpListener> {
     // 連携契約 v1 §4: ポート0で OS に選ばせ、このリスナーをそのままサーバーへ渡す。
     // 決まった番号へ戻る道は持たない(--port は試験用だけ)

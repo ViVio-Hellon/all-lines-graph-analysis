@@ -16,6 +16,8 @@
 | `全ライン グラフ分析.exe` | **デスクトップ版(ふだんはこれ)**。専用の窓で動き、**ポートを使わない**。作りは [docs/デスクトップ版.md](docs/デスクトップ版.md) |
 | `Start.vbs` | 予備のブラウザ版(同じフォルダの exe を `--browser` で起こす。コンソールを出さない。127.0.0.1 で待ち受け、ブラウザで開く) |
 | `start.bat` | 予備のブラウザ版の診断起動(経過を表示)。`start.bat --check` で設定と大本のたどり方を表示して終わる |
+| `stop.bat` | 止める。処理中・保存していない変更があれば止めずに理由を出す(`stop.bat --force` で強制) |
+| `launcher_check.bat` / `launcher_stop.bat` | 統合ランチャー用の入口(連携契約 v1。[docs/連携契約_v1.md](docs/連携契約_v1.md)) |
 
 **ブラウザ版とデスクトップ版は同時に動きません。** どちらを後から開いても、理由を出して止まります。
 
@@ -125,6 +127,8 @@ all-tools の `distribution.py` と同じ決まりです。
   runtime\user_config.json   この端末の設定
   logs\all_lines_graph\      ログ(既定)
   data\dashboards.sqlite3    組んだダッシュボード(アプリ専用DB。端末ごと。ほかの PC へは配布設定で配る)
+  data\backup\              その写し(起動時に1日1回・7世代。SQLite のバックアップ機能で写す)
+  runtime\state.json         動いている版の状態(ランチャー・--status・--stop が読む)
   work\<yyyy.mm>\            CSV・画像(書き出し先を決めていないとき)
 ```
 

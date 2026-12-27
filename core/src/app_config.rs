@@ -21,8 +21,6 @@ pub const LOCAL_DIR_NAME: &str = "AllLinesGraph";
 pub const TOOL_ID: &str = "all_lines_graph";
 /// ブラウザ版の待ち受け(127.0.0.1 だけ)。使われていれば次の番号を試す
 pub const HOST: &str = "127.0.0.1";
-pub const PORT: u16 = 8741;
-pub const PORT_RETRY: u16 = 5;
 /// 検証用の差し替え(試験が本物のローカル領域を触らないように)
 pub const ENV_LOCAL_DIR: &str = "ALG_LOCAL_DIR";
 /// アプリのフォルダ(Start.vbs のある所)の差し替え
