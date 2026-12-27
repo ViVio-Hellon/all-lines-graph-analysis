@@ -362,3 +362,32 @@ fn api_flow() {
     assert!(get("/api/dash/list")["last_opened"].is_null());
     let _ = user_settings::path();
 }
+
+/// ⑧ バックアップ: 書き込み中でも壊れない写し方で1日1回・7世代。写した中身がそのまま読める
+#[test]
+fn daily_backup_keeps_seven_and_is_readable() {
+    let _e = env();
+    assert!(dash_store::backup_daily(d(2026, 12, 1)).unwrap().is_none()); // まだ DB が無い
+    dash_store::create(Some(&json!("朝会")), &json!({"charts": []})).unwrap();
+    // 別の接続で書き込みの途中(トランザクションを開いたまま)でも写せる
+    let busy = rusqlite::Connection::open(dash_store::path()).unwrap();
+    busy.execute_batch("BEGIN; UPDATE meta SET value=value WHERE key='schema';").unwrap();
+    let first = dash_store::backup_daily(d(2026, 12, 1)).unwrap().unwrap();
+    busy.execute_batch("COMMIT;").unwrap();
+    assert!(dash_store::backup_daily(d(2026, 12, 1)).unwrap().is_none()); // 同じ日は1回
+    let con = rusqlite::Connection::open(&first).unwrap();
+    let name: String = con.query_row("SELECT name FROM dashboards", [], |r| r.get(0)).unwrap();
+    assert_eq!(name, "朝会");
+    for day in 2..=10 {
+        dash_store::backup_daily(d(2026, 12, day)).unwrap();
+    }
+    let mut names: Vec<String> = std::fs::read_dir(dash_store::backup_dir()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names.len(), dash_store::BACKUP_KEEP);
+    assert_eq!(names[0], "dashboards_20261204.sqlite3");
+    // 写せなくても(置き場所がファイルで塞がれていても)起動は止まらず、理由が返る
+    std::fs::remove_dir_all(dash_store::backup_dir()).unwrap();
+    std::fs::write(dash_store::backup_dir(), "x").unwrap();
+    assert!(dash_store::backup_daily(d(2026, 12, 11)).is_err());
+    alg_core::launch::startup("試験");
+}

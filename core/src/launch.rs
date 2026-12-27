@@ -26,6 +26,12 @@ pub fn startup(mode: &str) {
     }
     logging::redirect();
     logging::prune_events(None);
+    // ダッシュボードの写し(1日1回・7世代)。失敗しても起動は止めない
+    match crate::dash_store::backup_daily(chrono::Local::now().date_naive()) {
+        Ok(Some(p)) => logging::info("", &format!("ダッシュボードの写しを作りました: {}", p.display())),
+        Ok(None) => {}
+        Err(e) => logging::warning("", &format!("ダッシュボードの写しを作れませんでした(起動は続けます): {e}")),
+    }
     let roots: Vec<String> = config::agg_roots().iter().map(|r| r.display().to_string()).collect();
     logging::info("", &format!("{}で起動しました(端末 {})。集計データの大本: {}", mode, app_config::terminal_name(), roots.join(" / ")));
 }

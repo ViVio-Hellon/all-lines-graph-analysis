@@ -345,3 +345,49 @@ pub fn set_last_opened(id: Option<i64>) {
         Some(i) => con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES('last_opened', ?)", [i.to_string()]),
     });
 }
+
+// ----------------------------------------------------------------------
+// バックアップ(1日1回・7世代)。書き込み中でも壊れない SQLite のバックアップ機能で写す
+// ----------------------------------------------------------------------
+pub const BACKUP_KEEP: usize = 7;
+
+pub fn backup_dir() -> PathBuf {
+    app_config::local_dir("data").join("backup")
+}
+
+/// 今日の写しが無ければ作り、古いものを消す。写した先を返す(写すものが無い・今日はもう写した → None)。
+/// 失敗しても起動は止めない(呼び出し側がログに残す)
+pub fn backup_daily(today: chrono::NaiveDate) -> Result<Option<PathBuf>, String> {
+    let src = path();
+    if !src.is_file() {
+        return Ok(None);
+    }
+    let dir = backup_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let target = dir.join(format!("dashboards_{}.sqlite3", today.format("%Y%m%d")));
+    let made = if target.exists() {
+        None
+    } else {
+        let tmp = dir.join(format!("dashboards_{}.sqlite3.tmp", today.format("%Y%m%d")));
+        let _ = std::fs::remove_file(&tmp);
+        {
+            let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let from = Connection::open_with_flags(&src, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+            from.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+            let mut to = Connection::open(&tmp).map_err(|e| e.to_string())?;
+            let b = rusqlite::backup::Backup::new(&from, &mut to).map_err(|e| e.to_string())?;
+            b.run_to_completion(64, Duration::from_millis(50), None).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, &target).map_err(|e| e.to_string())?;
+        Some(target)
+    };
+    // 古いものを消す(この形の名前のものだけ)
+    let mut all: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with("dashboards_") && n.ends_with(".sqlite3")).unwrap_or(false))
+        .collect();
+    all.sort();
+    while all.len() > BACKUP_KEEP {
+        let _ = std::fs::remove_file(all.remove(0));
+    }
+    Ok(made)
+}
