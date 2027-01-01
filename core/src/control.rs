@@ -397,6 +397,7 @@ pub fn client_report(page: &str, signal: Signal) {
     if page.is_empty() {
         return;
     }
+    if std::env::var("ALG_SIGNAL_TRACE").is_ok() { eprintln!("TRACE {:?} {page} {signal:?}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis()); }
     let desktop = {
         let Some(mut l) = live() else { return };
         let (accepted, closed) = apply_signal(&mut l, page, signal, SystemTime::now());
