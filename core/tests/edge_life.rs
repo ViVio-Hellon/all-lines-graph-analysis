@@ -310,7 +310,7 @@ fn edge_life() {
     let e = env();
     let mut r = Report(Vec::new());
 
-    for n in 0..6 {
+    for n in 0..8 {
         let mut t = Tool::start(&exe, &e, true);
         let b = Browser::open(&t.url(), true);
         std::thread::sleep(secs(8));
@@ -324,8 +324,10 @@ fn edge_life() {
         #[cfg(windows)]
         println!("TRACE windows {:?}", win::titles(b.child.id()));
         r.ends_on_time("1) 窓を × で閉じたら、決めた秒で終わる", &mut t);
-        println!("TRACE status {}", t.status());
+        println!("TRACE status {} alive {}", t.status(), t.alive());
+        if t.alive() { println!("TRACE browser exit {:?} windows/pages {:?}; later gone {:?}", b.http("GET", "/json/version").is_some(), b.pages(), t.gone(200)); }
     }
+    if std::env::var("ALG_LIFE_ONLY").is_ok() { assert!(r.0.is_empty(), "{:#?}", r.0); return; }
     assert!(r.0.is_empty(), "{:#?}", r.0);
 
     // 2) 同じ画面を2つ・読み直し・戻る → 続く。3) 裏で休ませる → 続き、戻したら使える。閉じる → 終わる

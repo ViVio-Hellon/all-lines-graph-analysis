@@ -1,0 +1,16 @@
+name: tmp-diag
+on: {push: {branches: ["**"]}}
+jobs:
+  d:
+    runs-on: windows-latest
+    strategy: {fail-fast: false, matrix: {n: [1,2,3,4,5,6,7,8]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: {workspaces: "core\nsrc-tauri", shared-key: diag}
+      - run: cargo build --release
+        working-directory: src-tauri
+      - run: cargo test --test edge_life -- --nocapture
+        working-directory: core
+        env: {ALG_EDGE_LIFE: "1", ALG_LIFE_ONLY: "1", ALG_SMOKE_EXE: src-tauri/target/release/AllLinesGraph.exe}
