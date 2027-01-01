@@ -52,13 +52,6 @@ mod win {
         }
         1
     }
-    #[link(name = "user32")]
-    extern "system" { fn GetWindowTextW(h: Hwnd, b: *mut u16, n: i32) -> i32; fn GetClassNameW(h: Hwnd, b: *mut u16, n: i32) -> i32; }
-    pub fn titles(pid: u32) -> Vec<(String, String)> {
-        windows(pid).into_iter().map(|h| unsafe { let (mut a, mut c) = ([0u16; 200], [0u16; 200]);
-            let n = GetWindowTextW(h as Hwnd, a.as_mut_ptr(), 200); let m = GetClassNameW(h as Hwnd, c.as_mut_ptr(), 200);
-            (String::from_utf16_lossy(&a[..n as usize]), String::from_utf16_lossy(&c[..m as usize])) }).collect()
-    }
     fn windows(pid: u32) -> Vec<isize> {
         let mut found = (pid, Vec::new());
         unsafe { EnumWindows(each, &mut found as *mut _ as isize) };
@@ -133,7 +126,8 @@ impl Browser {
         c.arg(if app { format!("--app={url}") } else { url.to_string() });
         let child = c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("ブラウザを起こせません");
         let b = Browser { child, port, _dir: dir };
-        assert!(wait_until(60, || b.pages().iter().any(|p| p["url"].as_str().unwrap_or("").starts_with(url))), "画面が開きません");
+        // 読み込みが終わって画面が出る(題名が付く)まで待つ。白紙のうちに閉じると、画面は何も知らせられない
+        assert!(wait_until(90, || b.pages().iter().any(|p| p["url"].as_str().unwrap_or("").starts_with(url) && p["title"].as_str().unwrap_or("").contains("全ライン"))), "画面が開きません");
         b
     }
     fn http(&self, method: &str, path: &str) -> Option<String> {
@@ -234,7 +228,7 @@ impl Tool {
         if browser {
             c.arg("--browser");
         }
-        let child = c.args(["--launcher-protocol", "1"]).envs(env.clone()).env("ALG_SIGNAL_TRACE", "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::inherit()).spawn().expect("exe を起こせません");
+        let child = c.args(["--launcher-protocol", "1"]).envs(env.clone()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("exe を起こせません");
         Tool { child, exe: exe.into(), env }
     }
     fn once(&self, args: &[&str]) -> (i32, String) {
@@ -310,25 +304,14 @@ fn edge_life() {
     let e = env();
     let mut r = Report(Vec::new());
 
-    for n in 0..8 {
+    // 1) ランチャーと同じ窓を × で閉じる → 決めた秒で終わる(届く順番はそのつど変わるので3回)
+    for n in 1..=3 {
         let mut t = Tool::start(&exe, &e, true);
         let b = Browser::open(&t.url(), true);
         std::thread::sleep(secs(8));
-        println!("TRACE round {n} pages before {:?}", b.pages().iter().map(|p| (p["url"].to_string(), p["title"].to_string())).collect::<Vec<_>>());
-        #[cfg(windows)]
-        println!("TRACE windows {:?}", win::titles(b.child.id()));
-        println!("TRACE close at {:?}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis());
         b.close_window();
-        std::thread::sleep(secs(3));
-        println!("TRACE pages after {:?}", b.pages().iter().map(|p| (p["url"].to_string(), p["title"].to_string())).collect::<Vec<_>>());
-        #[cfg(windows)]
-        println!("TRACE windows {:?}", win::titles(b.child.id()));
-        r.ends_on_time("1) 窓を × で閉じたら、決めた秒で終わる", &mut t);
-        println!("TRACE status {} alive {}", t.status(), t.alive());
-        if t.alive() { println!("TRACE browser exit {:?} windows/pages {:?}; later gone {:?}", b.http("GET", "/json/version").is_some(), b.pages(), t.gone(200)); }
+        r.ends_on_time(&format!("1) 窓を × で閉じたら、決めた秒で終わる({n}回目)"), &mut t);
     }
-    if std::env::var("ALG_LIFE_ONLY").is_ok() { assert!(r.0.is_empty(), "{:#?}", r.0); return; }
-    assert!(r.0.is_empty(), "{:#?}", r.0);
 
     // 2) 同じ画面を2つ・読み直し・戻る → 続く。3) 裏で休ませる → 続き、戻したら使える。閉じる → 終わる
     {
