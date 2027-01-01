@@ -4,6 +4,8 @@
 #   3. 標準出力の確認(contract/stdout_probe.ps1)と、連携契約 v1 の確認(contract/contract_check.ps1 -Strict)
 #   4. exe を本当に起動して確かめる(core/tests/smoke_exe.rs: デスクトップ版は待ち受けない・
 #      2つ目は開かない・ブラウザ版と同時に動かない・--browser が画面と API を返す・--check)
+#   5. 本物の Edge で、裏に回して5分休ませる・戻す・閉じる、窓の版の起動直後と最小化のあとの停止(core/tests/edge_life.rs)
+#   6. 配る zip を作る(package/make_zip.ps1。版の食い違いがあれば失敗)→ 成果物 AllLinesGraph-zip
 # 成果物 AllLinesGraph-windows に AllLinesGraph.exe が入る。配るときは Start.vbs と同じフォルダに
 # 「全ライン グラフ分析.exe」の名前で置く(docs/デスクトップ版.md)。
 name: desktop-windows
@@ -41,6 +43,7 @@ jobs:
           Copy-Item src-tauri/target/release/AllLinesGraph.exe dist/
           Copy-Item *.bat dist/
           Copy-Item Start.vbs dist/
+          Copy-Item README.md dist/
       - name: 標準出力がパイプと bat で取れる(契約 2・8)
         shell: powershell
         env:
@@ -57,6 +60,21 @@ jobs:
         env:
           ALG_SMOKE_EXE: src-tauri/target/release/AllLinesGraph.exe
         run: cargo test --test smoke_exe -- --nocapture
+      - name: 本物の Edge で、裏で休ませる・戻す・閉じる
+        working-directory: core
+        timeout-minutes: 25
+        env:
+          ALG_EDGE_LIFE: "1"
+          ALG_SMOKE_EXE: src-tauri/target/release/AllLinesGraph.exe
+        run: cargo test --test edge_life -- --nocapture
+      - name: 配る zip を作る
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File package/make_zip.ps1 -Dir dist -Out zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllLinesGraph-zip
+          path: zip/*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: AllLinesGraph-windows

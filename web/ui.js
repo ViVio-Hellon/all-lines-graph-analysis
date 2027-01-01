@@ -55,14 +55,17 @@
   /* 生存の合図と「保存していない変更」をサーバーへ知らせる(連携契約 v1 §6)。
    * 未保存があれば --stop は止めずに 3 を返す。ブラウザ版は画面が全部閉じられたら自分で終わる。
    * 画面ごとの未保存の判定は UI.dirty = () => true/false で各画面が決める。 */
-  const PAGE = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const newPage = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+  let page = newPage(), seq = 0, gone = false;
   let sent = null;
   function report(closed) {
+    if (gone) return;      // 閉じた知らせのあと(すぐ「裏に回った」が起きる)は、もう何も送らない
+    gone = !!closed;
     let dirty = false;
     try { dirty = !!(UI.dirty && UI.dirty()); } catch (e) { dirty = false; }
     sent = dirty;
     // hidden: 裏にあるか。裏のタブはブラウザが休ませて合図が止まるので、サーバーは長く待つ
-    const body = JSON.stringify({ page: PAGE, dirty: dirty, closed: !!closed, hidden: document.visibilityState === "hidden" });
+    const body = JSON.stringify({ page: page, seq: ++seq, dirty: dirty, closed: !!closed, hidden: document.visibilityState === "hidden" });
     // 閉じる・移るときは sendBeacon(ページが消えても届く)。使えなければ fetch
     if (closed && navigator.sendBeacon && navigator.sendBeacon("/api/client/state", new Blob([body], { type: "application/json" }))) return;
     try {
@@ -71,9 +74,13 @@
     } catch (e) { /* 知らせられなくても画面は動く */ }
   }
   global.addEventListener("load", () => report(false));
-  global.addEventListener("pageshow", () => report(false));
+  global.addEventListener("pageshow", (e) => {
+    if (e.persisted) { page = newPage(); seq = 0; gone = false; }   // 「戻る」で本当に戻った: 新しい画面として知らせる
+    report(false);
+  });
   global.addEventListener("pagehide", () => report(true));
   document.addEventListener("visibilitychange", () => report(false));   // 裏に回る前に知らせる
+  ALGDesktop.report = () => report(false);      // 停止の頼みを受けた外枠が、いまの状態をすぐ知りたいときに呼ぶ
   setInterval(() => report(false), 10000);
   setInterval(() => {
     let d = false;

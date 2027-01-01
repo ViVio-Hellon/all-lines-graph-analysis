@@ -2,7 +2,8 @@
 # デスクトップ版(src-tauri)とブラウザ版(--browser、Axum)の両方がこれを使う。
 [package]
 name = "alg-core"
-version = "0.2.0"
+# 版はここだけで決める(exe の情報・--version・画面・配布設定・配る zip の名前は、ここから作る)
+version = "0.2.1"
 edition = "2021"
 publish = false
 
@@ -34,3 +35,5 @@ percent-encoding = "2"
 
 [dev-dependencies]
 tempfile = "3"
+# 本物の Edge を動かす試験(tests/edge_life.rs)だけで使う。配る exe には入らない
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }

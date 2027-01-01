@@ -220,6 +220,12 @@ fn run_desktop() {
             // --stop で止まるとき(未保存・処理中が無いと確かめたあと): 窓を閉じて終わる
             let handle = app.handle().clone();
             control::set_exit_hook(move || handle.exit(0));
+            let handle = app.handle().clone();
+            control::set_ask_hook(move || {
+                if let Some(w) = handle.get_webview_window("main") {
+                    let _ = w.eval("window.ALGDesktop && window.ALGDesktop.report && window.ALGDesktop.report()");
+                }
+            });
             let url = START_URL.parse().expect("URL");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
                 .title(TITLE)

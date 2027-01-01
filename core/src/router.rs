@@ -363,7 +363,9 @@ fn post(req: &Request) -> Reply {
     let body = req.body_json();
     if path == "/api/client/state" {
         // 画面の生存の合図と「保存していない変更」(連携契約 v1 §6: 未保存なら --stop は 3)
-        crate::control::client_report(&pyval::str_or(body.get("page"), ""), body.get("dirty").map(pyval::truthy).unwrap_or(false), body.get("closed").map(pyval::truthy).unwrap_or(false), body.get("hidden").map(pyval::truthy).unwrap_or(false));
+        let on = |k: &str| body.get(k).map(pyval::truthy).unwrap_or(false);
+        let signal = crate::control::Signal { dirty: on("dirty"), closed: on("closed"), hidden: on("hidden"), seq: body.get("seq").and_then(Value::as_u64) };
+        crate::control::client_report(&pyval::str_or(body.get("page"), ""), signal);
         return Reply::json(&json!({"ok": true}), 200);
     }
     let _busy = crate::control::Busy::start(); // 書き込み・書き出しの間は止めない

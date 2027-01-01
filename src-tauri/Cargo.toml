@@ -5,7 +5,7 @@
 # 詳しくは docs/デスクトップ版.md
 [package]
 name = "all-lines-graph-desktop"
-version = "0.2.0"
+# version は書かない。版は ../core/Cargo.toml で決め、build.rs が exe へ入れる
 edition = "2021"
 publish = false
 

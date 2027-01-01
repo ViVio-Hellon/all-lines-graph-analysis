@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "alg-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "all-lines-graph-desktop"
-version = "0.2.0"
+version = "0.0.0"
 dependencies = [
  "alg-core",
  "serde_json",

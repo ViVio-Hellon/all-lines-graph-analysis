@@ -69,12 +69,12 @@ fn walk(p: &std::path::Path) -> Vec<PathBuf> {
     out
 }
 
+/// 版を書くのは core/Cargo.toml だけ(exe の情報は src-tauri/build.rs がそこから作る)
 #[test]
-fn version_agrees_in_three_places() {
-    let conf: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root().join("src-tauri/tauri.conf.json")).unwrap()).unwrap();
-    assert_eq!(conf["version"], alg_core::app_config::VERSION);
-    for toml in ["src-tauri/Cargo.toml", "core/Cargo.toml"] {
-        let text = std::fs::read_to_string(root().join(toml)).unwrap();
-        assert!(text.lines().any(|l| l == format!("version = \"{}\"", alg_core::app_config::VERSION)), "{toml}");
-    }
+fn version_is_written_in_one_place() {
+    let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap();
+    let conf: serde_json::Value = serde_json::from_str(&read("src-tauri/tauri.conf.json")).unwrap();
+    assert!(conf.get("version").is_none(), "tauri.conf.json に版を書かない");
+    assert!(!read("src-tauri/Cargo.toml").lines().any(|l| l.starts_with("version")), "src-tauri/Cargo.toml に版を書かない");
+    assert!(read("core/Cargo.toml").lines().any(|l| l == format!("version = \"{}\"", alg_core::app_config::VERSION)));
 }

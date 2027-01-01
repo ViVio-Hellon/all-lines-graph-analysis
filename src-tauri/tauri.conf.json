@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AllLinesGraph",
-  "version": "0.2.0",
   "identifier": "jp.all-lines-graph.desktop",
   "build": {
     "frontendDist": "boot"
